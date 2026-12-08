@@ -1,1 +1,15 @@
 spotify_venv/
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.ipynb_checkpoints/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.env
+.env.*
+!.env.example
+/mlruns/
+/mlartifacts/
+/mlflow.db
