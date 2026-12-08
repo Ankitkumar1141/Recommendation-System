@@ -1,9 +1,11 @@
 import logging
+from pathlib import Path
 from time import perf_counter
 
 import numpy as np
 import pandas as pd
 import joblib
+import mlflow
 from sklearn.preprocessing import MinMaxScaler, StandardScaler, OneHotEncoder
 from category_encoders.count import CountEncoder
 from sklearn.feature_extraction.text import TfidfVectorizer
@@ -12,9 +14,14 @@ from sklearn.metrics.pairwise import cosine_similarity
 from data_cleaning import data_for_content_filtering
 from scipy.sparse import save_npz
 
+if __package__:
+    from .mlflow_tracking import configure_mlflow, log_sparse_matrix_metrics
+else:
+    from mlflow_tracking import configure_mlflow, log_sparse_matrix_metrics
+
 # Cleaned Data Path
 CLEANED_DATA_PATH = "data/cleaned_data.csv"
-TRANSFORMER_PATH = "transformer.joblib"
+TRANSFORMER_PATH = Path(__file__).resolve().parents[1] / "models" / "transformer.joblib"
 TRANSFORMED_DATA_PATH = "data/transformed_data.npz"
 logger = logging.getLogger("content_based_filtering")
 
@@ -40,7 +47,7 @@ def train_transformer(data):
     Returns:
     None
     Saves:
-    transformer.joblib: The trained ColumnTransformer object.
+    models/transformer.joblib: The trained ColumnTransformer object.
     """
     # transformer 
     transformer = ColumnTransformer(transformers=[
@@ -55,6 +62,7 @@ def train_transformer(data):
     transformer.fit(data)
 
     logger.info("Saving the fitted transformer to %s", TRANSFORMER_PATH)
+    TRANSFORMER_PATH.parent.mkdir(parents=True, exist_ok=True)
     joblib.dump(transformer, TRANSFORMER_PATH)
     
 
@@ -143,30 +151,57 @@ def content_recommendation(song_name,artist_name,songs_data, transformed_data, k
 def main(data_path):
     """Train the feature transformer and save the content-based feature matrix."""
     started = perf_counter()
-    logger.info("Loading the cleaned music catalog from %s", data_path)
-    data = pd.read_csv(data_path)
-    logger.info("Loaded %s tracks and %s columns", f"{len(data):,}", data.shape[1])
+    with mlflow.start_run(run_name="content_based_filtering"):
+        mlflow.set_tag("stage", "content_based_filtering")
+        mlflow.log_params(
+            {
+                "input_path": str(data_path),
+                "transformer_path": str(TRANSFORMER_PATH),
+                "transformed_data_path": str(TRANSFORMED_DATA_PATH),
+                "frequency_encode_cols": ",".join(frequency_enode_cols),
+                "ohe_cols": ",".join(ohe_cols),
+                "tfidf_col": tfidf_col,
+                "tfidf_max_features": 85,
+                "standard_scale_cols": ",".join(standard_scale_cols),
+                "min_max_scale_cols": ",".join(min_max_scale_cols),
+            }
+        )
 
-    logger.info("Selecting columns for content-based filtering")
-    data_content_filtering = data_for_content_filtering(data)
-    train_transformer(data_content_filtering)
+        logger.info("Loading the cleaned music catalog from %s", data_path)
+        data = pd.read_csv(data_path)
+        logger.info("Loaded %s tracks and %s columns", f"{len(data):,}", data.shape[1])
 
-    logger.info("Transforming the music catalog")
-    transformed_data = transform_data(data_content_filtering)
-    tracks, features = transformed_data.shape
-    logger.info(
-        "Saving the feature matrix (%s tracks x %s features) to %s",
-        f"{tracks:,}",
-        f"{features:,}",
-        TRANSFORMED_DATA_PATH,
-    )
-    save_transformed_data(transformed_data, TRANSFORMED_DATA_PATH)
-    logger.info("Content-based feature generation completed in %.2f seconds", perf_counter() - started)
-    print(
-        f"Success! Generated features for {tracks:,} tracks and saved "
-        f"{TRANSFORMER_PATH} and {TRANSFORMED_DATA_PATH}.",
-        flush=True,
-    )
+        logger.info("Selecting columns for content-based filtering")
+        data_content_filtering = data_for_content_filtering(data)
+        train_transformer(data_content_filtering)
+
+        logger.info("Transforming the music catalog")
+        transformed_data = transform_data(data_content_filtering)
+        tracks, features = transformed_data.shape
+        logger.info(
+            "Saving the feature matrix (%s tracks x %s features) to %s",
+            f"{tracks:,}",
+            f"{features:,}",
+            TRANSFORMED_DATA_PATH,
+        )
+        save_transformed_data(transformed_data, TRANSFORMED_DATA_PATH)
+        duration_seconds = perf_counter() - started
+        mlflow.log_metrics(
+            {
+                "input_rows": len(data),
+                "input_columns": data.shape[1],
+                "feature_input_columns": data_content_filtering.shape[1],
+                "duration_seconds": round(duration_seconds, 4),
+            }
+        )
+        log_sparse_matrix_metrics(transformed_data, prefix="transformed_matrix")
+        mlflow.log_artifact(str(TRANSFORMER_PATH), artifact_path="models")
+        logger.info("Content-based feature generation completed in %.2f seconds", duration_seconds)
+        print(
+            f"Success! Generated features for {tracks:,} tracks and saved "
+            f"{TRANSFORMER_PATH} and {TRANSFORMED_DATA_PATH}.",
+            flush=True,
+        )
 
 
 if __name__ == "__main__":
@@ -175,6 +210,7 @@ if __name__ == "__main__":
         format="%(asctime)s | %(levelname)-8s | %(name)s | %(message)s",
     )
     try:
+        configure_mlflow("content_based_filtering")
         main(CLEANED_DATA_PATH)
     except Exception:
         logger.exception("Content-based feature generation failed")

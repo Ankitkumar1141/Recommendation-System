@@ -3,9 +3,15 @@ from time import perf_counter
 
 import pandas as pd
 import dask.dataframe as dd
+import mlflow
 from scipy.sparse import csr_matrix, save_npz
 import numpy as np
 from sklearn.metrics.pairwise import cosine_similarity
+
+if __package__:
+    from .mlflow_tracking import configure_mlflow, log_sparse_matrix_metrics
+else:
+    from mlflow_tracking import configure_mlflow, log_sparse_matrix_metrics
 
 # set paths
 # output paths
@@ -100,6 +106,7 @@ def create_interaction_matrix(history_data:dd.DataFrame, track_ids_save_path, sa
         save_matrix_path,
     )
     save_sparse_matrix(interaction_matrix, save_matrix_path)
+    return interaction_matrix
     
     
 def collaborative_recommendation(song_name,artist_name,track_ids,songs_data,interaction_matrix,k=5):
@@ -151,27 +158,49 @@ def collaborative_recommendation(song_name,artist_name,track_ids,songs_data,inte
 
 def main():
     started = perf_counter()
-    logger.info("Opening listening history from %s", user_listening_history_data_path)
-    user_data = dd.read_csv(user_listening_history_data_path)
-    
-    logger.info("Finding unique track IDs in the listening history")
-    unique_track_ids = user_data.loc[:,"track_id"].unique().compute()
-    unique_track_ids = unique_track_ids.tolist()
-    logger.info("Found %s unique track IDs", f"{len(unique_track_ids):,}")
-    
-    logger.info("Loading the cleaned music catalog from %s", songs_data_path)
-    songs_data = pd.read_csv(songs_data_path)
-    logger.info("Matching %s catalog tracks against the listening history", f"{len(songs_data):,}")
-    filter_songs_data(songs_data, unique_track_ids, filtered_data_save_path)
-    
-    logger.info("Building the sparse interaction matrix")
-    create_interaction_matrix(user_data, track_ids_save_path, interaction_matrix_save_path)
-    logger.info("Collaborative filtering completed in %.2f seconds", perf_counter() - started)
-    print(
-        f"Success! Saved {filtered_data_save_path}, {track_ids_save_path}, "
-        f"and {interaction_matrix_save_path}.",
-        flush=True,
-    )
+    with mlflow.start_run(run_name="collaborative_filtering"):
+        mlflow.set_tag("stage", "collaborative_filtering")
+        mlflow.log_params(
+            {
+                "songs_data_path": songs_data_path,
+                "user_listening_history_data_path": user_listening_history_data_path,
+                "filtered_data_save_path": filtered_data_save_path,
+                "track_ids_save_path": track_ids_save_path,
+                "interaction_matrix_save_path": interaction_matrix_save_path,
+            }
+        )
+
+        logger.info("Opening listening history from %s", user_listening_history_data_path)
+        user_data = dd.read_csv(user_listening_history_data_path)
+        
+        logger.info("Finding unique track IDs in the listening history")
+        unique_track_ids = user_data.loc[:,"track_id"].unique().compute()
+        unique_track_ids = unique_track_ids.tolist()
+        logger.info("Found %s unique track IDs", f"{len(unique_track_ids):,}")
+        
+        logger.info("Loading the cleaned music catalog from %s", songs_data_path)
+        songs_data = pd.read_csv(songs_data_path)
+        logger.info("Matching %s catalog tracks against the listening history", f"{len(songs_data):,}")
+        filtered_data = filter_songs_data(songs_data, unique_track_ids, filtered_data_save_path)
+        
+        logger.info("Building the sparse interaction matrix")
+        interaction_matrix = create_interaction_matrix(user_data, track_ids_save_path, interaction_matrix_save_path)
+        duration_seconds = perf_counter() - started
+        mlflow.log_metrics(
+            {
+                "unique_history_track_ids": len(unique_track_ids),
+                "catalog_tracks": len(songs_data),
+                "matched_tracks": len(filtered_data),
+                "duration_seconds": round(duration_seconds, 4),
+            }
+        )
+        log_sparse_matrix_metrics(interaction_matrix, prefix="interaction_matrix")
+        logger.info("Collaborative filtering completed in %.2f seconds", duration_seconds)
+        print(
+            f"Success! Saved {filtered_data_save_path}, {track_ids_save_path}, "
+            f"and {interaction_matrix_save_path}.",
+            flush=True,
+        )
 
 
 if __name__ == "__main__":
@@ -180,6 +209,7 @@ if __name__ == "__main__":
         format="%(asctime)s | %(levelname)-8s | %(name)s | %(message)s",
     )
     try:
+        configure_mlflow("collaborative_filtering")
         main()
     except Exception:
         logger.exception("Collaborative filtering failed")

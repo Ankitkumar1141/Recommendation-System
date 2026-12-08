@@ -5,8 +5,14 @@ from time import perf_counter
 
 import numpy as np
 import pandas as pd
+import mlflow
 from scipy.sparse import load_npz
 from sklearn.metrics.pairwise import cosine_similarity
+
+if __package__:
+    from .mlflow_tracking import configure_mlflow
+else:
+    from mlflow_tracking import configure_mlflow
 
 
 logger = logging.getLogger("hybrid_recommendations")
@@ -129,6 +135,7 @@ def main():
         logger.info("Using the example track %r by %s", args.song, args.artist)
     song_name = args.song.strip().lower()
     artist_name = args.artist.strip().lower()
+    configure_mlflow("hybrid_recommendations")
     data_dir = Path("data")
 
     logger.info("Loading the filtered catalog from %s", data_dir / "collab_filtered_data.csv")
@@ -143,14 +150,35 @@ def main():
     interaction_matrix = load_npz(data_dir / "interaction_matrix.npz")
 
     recommender = HybridRecommenderSystem(number_of_recommendations=5, weight_content_based=0.5)
-    results = recommender.give_recommendations(
-        song_name, artist_name, songs_data, track_ids, transformed_matrix, interaction_matrix
-    )
-    input_track = results["name"].eq(song_name) & results["artist"].eq(artist_name)
-    results = results.loc[~input_track, ["name", "artist"]].head(recommender.number_of_recommendations)
-    if not results.empty:
-        print(results.to_string(index=False))
-    print(f"Success! Found {len(results):,} recommendations.", flush=True)
+    started = perf_counter()
+    with mlflow.start_run(run_name="hybrid_recommendations"):
+        mlflow.set_tag("stage", "hybrid_recommendations")
+        mlflow.log_params(
+            {
+                "query_song": song_name,
+                "query_artist": artist_name,
+                "number_of_recommendations": recommender.number_of_recommendations,
+                "weight_content_based": recommender.weight_content_based,
+                "weight_collaborative": recommender.weight_collaborative,
+            }
+        )
+        results = recommender.give_recommendations(
+            song_name, artist_name, songs_data, track_ids, transformed_matrix, interaction_matrix
+        )
+        input_track = results["name"].eq(song_name) & results["artist"].eq(artist_name)
+        results = results.loc[~input_track, ["name", "artist"]].head(recommender.number_of_recommendations)
+        mlflow.log_metrics(
+            {
+                "catalog_tracks": len(songs_data),
+                "interaction_tracks": len(track_ids),
+                "recommendations_returned": len(results),
+                "duration_seconds": round(perf_counter() - started, 4),
+            }
+        )
+        mlflow.log_dict(results.to_dict(orient="records"), "recommendations.json")
+        if not results.empty:
+            print(results.to_string(index=False))
+        print(f"Success! Found {len(results):,} recommendations.", flush=True)
 
 
 if __name__ == "__main__":
