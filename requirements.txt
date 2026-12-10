@@ -15,3 +15,4 @@ tqdm==4.67.1
 requests==2.32.3
 dask[dataframe]
 category_encoders
+dvc

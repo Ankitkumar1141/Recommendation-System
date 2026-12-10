@@ -1,0 +1,5 @@
+outs:
+- md5: 53f8fa1e7cec19856a6b2bc60ce8881f
+  size: 32311353
+  hash: md5
+  path: interaction_matrix.npz
