@@ -1,0 +1,49 @@
+stages:
+  clean_catalog:
+    cmd: python src/data_cleaning.py
+    deps:
+      - data/Music Info.csv
+      - requirements.txt
+      - src/data_cleaning.py
+      - src/mlflow_tracking.py
+    outs:
+      - data/cleaned_data.csv
+
+  build_collaborative_data:
+    cmd: python src/collaborative_filtering.py
+    deps:
+      - data/cleaned_data.csv
+      - data/User Listening History.csv
+      - requirements.txt
+      - src/collaborative_filtering.py
+      - src/mlflow_tracking.py
+    outs:
+      - data/collab_filtered_data.csv:
+          cache: false
+      - data/interaction_matrix.npz
+      - data/track_ids.npy
+
+  fit_content_transformer:
+    cmd: python src/content_based_filtering.py
+    deps:
+      - data/cleaned_data.csv
+      - src/data_cleaning.py
+      - requirements.txt
+      - src/content_based_filtering.py
+      - src/mlflow_tracking.py
+    outs:
+      - data/transformed_data.npz
+      - models/transformer.joblib
+
+  build_hybrid_features:
+    cmd: python src/transform_filtered_data.py
+    deps:
+      - data/collab_filtered_data.csv
+      - models/transformer.joblib
+      - src/data_cleaning.py
+      - src/content_based_filtering.py
+      - requirements.txt
+      - src/transform_filtered_data.py
+      - src/mlflow_tracking.py
+    outs:
+      - data/transformed_hybrid_data.npz

@@ -1,5 +1,0 @@
-outs:
-- md5: 982bc0b5fe1284eb4217226daf38fc8f
-  size: 193903
-  hash: md5
-  path: transformer.joblib

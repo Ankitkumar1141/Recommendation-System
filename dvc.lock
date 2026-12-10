@@ -1,0 +1,130 @@
+schema: '2.0'
+stages:
+  clean_catalog:
+    cmd: python src/data_cleaning.py
+    deps:
+    - path: data/Music Info.csv
+      hash: md5
+      md5: e63b74919a3cdada5c804df4666391c9
+      size: 14985870
+    - path: requirements.txt
+      hash: md5
+      md5: 6a10549587e270adadfbf8da346eff7c
+      size: 262
+    - path: src/data_cleaning.py
+      hash: md5
+      md5: 77ac92da0f725c55a18db1c13fc6c32d
+      size: 4214
+    - path: src/mlflow_tracking.py
+      hash: md5
+      md5: 3d5df2ca4cfd47f1ad43c81dafe9b709
+      size: 1000
+    outs:
+    - path: data/cleaned_data.csv
+      hash: md5
+      md5: ad73ab9b7c97fed0f3cc26fc9b24f8c6
+      size: 13712182
+  build_collaborative_data:
+    cmd: python src/collaborative_filtering.py
+    deps:
+    - path: data/User Listening History.csv
+      hash: md5
+      md5: 3a12e713844195171c7040c051d6d4ae
+      size: 602515573
+    - path: data/cleaned_data.csv
+      hash: md5
+      md5: ad73ab9b7c97fed0f3cc26fc9b24f8c6
+      size: 13712182
+    - path: requirements.txt
+      hash: md5
+      md5: 6a10549587e270adadfbf8da346eff7c
+      size: 262
+    - path: src/collaborative_filtering.py
+      hash: md5
+      md5: a1ecf8c01d62cfe27603ec9748da8301
+      size: 8179
+    - path: src/mlflow_tracking.py
+      hash: md5
+      md5: 3d5df2ca4cfd47f1ad43c81dafe9b709
+      size: 1000
+    outs:
+    - path: data/collab_filtered_data.csv
+      hash: md5
+      md5: f0f182d757a9837caa7ff619cab9ffd0
+      size: 8260460
+    - path: data/interaction_matrix.npz
+      hash: md5
+      md5: 53f8fa1e7cec19856a6b2bc60ce8881f
+      size: 32311353
+    - path: data/track_ids.npy
+      hash: md5
+      md5: 4a52e4cb6bae6b0126c1344dac7c7686
+      size: 640058
+  fit_content_transformer:
+    cmd: python src/content_based_filtering.py
+    deps:
+    - path: data/cleaned_data.csv
+      hash: md5
+      md5: ad73ab9b7c97fed0f3cc26fc9b24f8c6
+      size: 13712182
+    - path: requirements.txt
+      hash: md5
+      md5: 6a10549587e270adadfbf8da346eff7c
+      size: 262
+    - path: src/content_based_filtering.py
+      hash: md5
+      md5: f6084b493c89ea8a903080e00cde5a32
+      size: 8860
+    - path: src/data_cleaning.py
+      hash: md5
+      md5: 77ac92da0f725c55a18db1c13fc6c32d
+      size: 4214
+    - path: src/mlflow_tracking.py
+      hash: md5
+      md5: 3d5df2ca4cfd47f1ad43c81dafe9b709
+      size: 1000
+    outs:
+    - path: data/transformed_data.npz
+      hash: md5
+      md5: e8d5f3f3cb84de06915ddbedc0e3e7c4
+      size: 4523508
+    - path: models/transformer.joblib
+      hash: md5
+      md5: 5ab2cd6a4863323c0592cc37cbfb1d37
+      size: 193903
+  build_hybrid_features:
+    cmd: python src/transform_filtered_data.py
+    deps:
+    - path: data/collab_filtered_data.csv
+      hash: md5
+      md5: f0f182d757a9837caa7ff619cab9ffd0
+      size: 8260460
+    - path: models/transformer.joblib
+      hash: md5
+      md5: 5ab2cd6a4863323c0592cc37cbfb1d37
+      size: 193903
+    - path: requirements.txt
+      hash: md5
+      md5: 6a10549587e270adadfbf8da346eff7c
+      size: 262
+    - path: src/content_based_filtering.py
+      hash: md5
+      md5: f6084b493c89ea8a903080e00cde5a32
+      size: 8860
+    - path: src/data_cleaning.py
+      hash: md5
+      md5: 77ac92da0f725c55a18db1c13fc6c32d
+      size: 4214
+    - path: src/mlflow_tracking.py
+      hash: md5
+      md5: 3d5df2ca4cfd47f1ad43c81dafe9b709
+      size: 1000
+    - path: src/transform_filtered_data.py
+      hash: md5
+      md5: b1ef937c130381ce21fc84404b5f0556
+      size: 2788
+    outs:
+    - path: data/transformed_hybrid_data.npz
+      hash: md5
+      md5: 86795d76d28b60c886b293b2f3d5c3c7
+      size: 2977348
