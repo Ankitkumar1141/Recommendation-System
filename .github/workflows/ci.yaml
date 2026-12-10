@@ -1,0 +1,53 @@
+name: Local CI and deployment
+
+on:
+  workflow_dispatch:
+    inputs:
+      deploy:
+        description: Replace the local Streamlit container on port 8000
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: local-recommender
+  cancel-in-progress: false
+
+jobs:
+  build-test-deploy:
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: [self-hosted, recommender]
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    env:
+      LOCAL_DVC_CACHE: ${{ vars.LOCAL_DVC_CACHE }}
+      IMAGE: spotify-hybrid-recommender:${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Restore data and check local dependencies
+        run: bash deploy/scripts/install_dependencies.sh
+      - name: Build Docker image
+        run: docker build -t "$IMAGE" .
+      - name: Smoke test the image
+        run: |
+          container=$(docker run --detach --rm "$IMAGE")
+          trap 'docker stop "$container" >/dev/null 2>&1 || true' EXIT
+          for attempt in {1..30}; do
+            if docker exec "$container" python -m unittest src.test_app -v; then
+              exit 0
+            fi
+            sleep 1
+          done
+          docker logs "$container"
+          exit 1
+      - name: Tag the tested image locally
+        run: docker image tag "$IMAGE" spotify-hybrid-recommender:latest
+      - name: Deploy locally
+        if: inputs.deploy
+        run: bash deploy/scripts/start_docker.sh "$IMAGE"
